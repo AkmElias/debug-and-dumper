@@ -5,18 +5,45 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   // File operations
   selectLogFile: () => ipcRenderer.invoke('select-log-file'),
+  readLogFile: (filePath) => ipcRenderer.invoke('read-log-file', filePath),
+  
+  // File watching
+  watchLogFile: (filePath) => {
+    return new Promise((resolve) => {
+      ipcRenderer.invoke('watch-log-file', filePath).then(watcherId => {
+        // Set up listener for file changes
+        const changeListener = (event, data) => {
+          if (data.watcherId === watcherId) {
+            // Return the content when file changes
+            resolve(data.content);
+          }
+        };
+        
+        ipcRenderer.on('log-file-changed', changeListener);
+        resolve(watcherId);
+      });
+    });
+  },
+  stopWatchingLogFile: (watcherId) => ipcRenderer.invoke('stop-watching-log-file', watcherId),
   
   // App info
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
-  
-  // File watching (will be implemented later)
-  startFileWatcher: (filePath) => ipcRenderer.invoke('start-file-watcher', filePath),
-  stopFileWatcher: (filePath) => ipcRenderer.invoke('stop-file-watcher', filePath),
   
   // Log events
   onLogUpdate: (callback) => {
     ipcRenderer.on('log-update', callback);
     return () => ipcRenderer.removeListener('log-update', callback);
+  },
+  
+  // File watching events
+  onLogFileChanged: (callback) => {
+    ipcRenderer.on('log-file-changed', callback);
+    return () => ipcRenderer.removeListener('log-file-changed', callback);
+  },
+  
+  onLogFileError: (callback) => {
+    ipcRenderer.on('log-file-error', callback);
+    return () => ipcRenderer.removeListener('log-file-error', callback);
   },
   
   // Dump events (for Phase 3)

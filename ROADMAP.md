@@ -49,8 +49,8 @@ webpack.config.js (or vite.config.js)
 Implement the file-based WordPress debug log watching functionality.
 
 ### Tasks
-- [ ] Create file picker dialog for selecting log files
-- [ ] Implement site management (add/edit/remove sites)
+- [x] Create file picker dialog for selecting log files
+- [x] Implement site management (add/edit/remove sites)
 - [ ] Set up file watching with chokidar
 - [ ] Create WordPress log parsing utilities
 - [ ] Implement log entry data structure
