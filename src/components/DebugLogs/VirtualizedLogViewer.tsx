@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { FixedSizeList as List } from 'react-window';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { VariableSizeList as List } from 'react-window';
 import { LogEntry, Site } from '../../types';
 
 interface VirtualizedLogViewerProps {
@@ -16,6 +16,7 @@ interface LogItemProps {
     expandedLogs: Set<string>;
     onToggleExpansion: (logId: string) => void;
     onCopyLog: (log: LogEntry) => void;
+    onHeightChange?: (index: number, height: number) => void;
   };
 }
 
@@ -213,6 +214,59 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   const [autoScroll, setAutoScroll] = useState(true);
   const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
+  const listRef = useRef<any>(null);
+
+    const filteredLogs = useMemo(() => 
+    logs.filter(log => selectedLevels.has(log.level)),
+    [logs, selectedLevels]
+  );
+
+  // Height cache for variable sizing
+  const itemHeights = useRef<Map<number, number>>(new Map());
+
+  const getItemHeight = useCallback((index: number) => {
+    const cachedHeight = itemHeights.current.get(index);
+    if (cachedHeight) {
+      return cachedHeight;
+    }
+    
+    // Default height calculation based on log content
+    const log = filteredLogs[index];
+    if (!log) return 120;
+    
+    let baseHeight = 120; // Base height for log entry
+    
+    // Add height for expanded context
+    if (expandedLogs.has(log.id) && log.context && log.context !== '{}') {
+      try {
+        const contextLines = JSON.stringify(JSON.parse(log.context), null, 2).split('\n').length;
+        baseHeight += Math.min(contextLines * 16 + 80, 300); // Cap max expansion height
+      } catch (e) {
+        baseHeight += 100; // Fallback for invalid JSON
+      }
+    }
+    
+    return baseHeight;
+  }, [filteredLogs, expandedLogs]);
+
+  // Reset item heights when expansion state changes
+  const resetItemHeights = useCallback(() => {
+    itemHeights.current.clear();
+    if (listRef.current) {
+      listRef.current.resetAfterIndex(0);
+    }
+  }, []);
+
+  // Reset heights when expandedLogs changes
+  useEffect(() => {
+    resetItemHeights();
+  }, [expandedLogs, resetItemHeights]);
+
+  const clearLogs = () => {
+    if (window.confirm('Clear all logs? This action cannot be undone.')) {
+      setLogs([]);
+    }
+  };
 
   // Initialize log watching
   useEffect(() => {
@@ -292,9 +346,22 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   }, []);
 
   const copyLogToClipboard = useCallback(async (log: LogEntry) => {
-    const logText = `[${log.level}] ${log.timestamp.toISOString()} - ${log.message}`;
+    let logText = `[${log.level}] ${log.timestamp.toISOString()} - ${log.message}`;
+    
+    // Add context if available
+    if (log.context && log.context !== '{}') {
+      logText += '\n\nContext:\n' + JSON.stringify(JSON.parse(log.context), null, 2);
+    }
+    
+    // Add file info if available
+    if (log.file) {
+      logText += `\n\nFile: ${log.file}${log.line ? ':' + log.line : ''}`;
+    }
+    
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(logText);
+      // Optional: Show a toast notification
+      console.log('Log copied to clipboard!');
     }
   }, []);
 
@@ -320,22 +387,14 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
     }
   };
 
-  const filteredLogs = useMemo(() => 
-    logs.filter(log => selectedLevels.has(log.level)),
-    [logs, selectedLevels]
-  );
-
-  const clearLogs = () => {
-    if (window.confirm('Clear all logs? This action cannot be undone.')) {
-      setLogs([]);
-    }
-  };
-
   const listData = useMemo(() => ({
     logs: filteredLogs,
     expandedLogs,
     onToggleExpansion: toggleLogExpansion,
-    onCopyLog: copyLogToClipboard
+    onCopyLog: copyLogToClipboard,
+    onHeightChange: (index: number, height: number) => {
+      itemHeights.current.set(index, height);
+    }
   }), [filteredLogs, expandedLogs, toggleLogExpansion, copyLogToClipboard]);
 
   if (isLoading) {
@@ -472,10 +531,11 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
           </div>
         ) : (
           <List
+            ref={listRef}
             height={600}
             width="100%" 
             itemCount={filteredLogs.length}
-            itemSize={120}
+            itemSize={getItemHeight}
             itemData={listData}
             className="flex-1"
             style={{ height: '100%' }}

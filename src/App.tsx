@@ -44,14 +44,14 @@ const DebugLogsSection = () => {
                   }`}
                 />
               </button>
-              <span className="text-sm text-blue-700 dark:text-blue-300">
-                {useVirtualization ? 'Virtualized (1000+ entries)' : 'Standard (8 entries)'}
+              <span className="text-sm text-blue-700 dark:text-blue-300 font-medium">
+                {useVirtualization ? '⚡ Virtualized (1000+ entries)' : '🎨 Standard (8 beautiful entries)'}
               </span>
             </div>
             <div className="text-xs text-blue-600 dark:text-blue-400">
               {useVirtualization 
-                ? '🚀 Optimized for large datasets with react-window virtualization' 
-                : '🎨 Beautiful detailed view for smaller datasets'
+                ? '🚀 High-performance mode with react-window - handles thousands of logs smoothly' 
+                : '✨ Beautiful detailed mode - perfect for viewing and analyzing individual logs'
               }
             </div>
           </div>

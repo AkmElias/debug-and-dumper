@@ -204,19 +204,36 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
   };
 
   const toggleLogExpansion = (logId: string) => {
+    console.log('Toggling expansion for log:', logId);
     const newExpanded = new Set(expandedLogs);
     if (newExpanded.has(logId)) {
       newExpanded.delete(logId);
+      console.log('Collapsing log:', logId);
     } else {
       newExpanded.add(logId);
+      console.log('Expanding log:', logId);
     }
     setExpandedLogs(newExpanded);
+    console.log('Current expanded logs:', Array.from(newExpanded));
   };
 
   const copyLogToClipboard = async (log: LogEntry) => {
-    const logText = `[${log.level}] ${log.timestamp.toISOString()} - ${log.message}`;
+    let logText = `[${log.level}] ${log.timestamp.toISOString()} - ${log.message}`;
+    
+    // Add context if available
+    if (log.context && log.context !== '{}') {
+      logText += '\n\nContext:\n' + JSON.stringify(JSON.parse(log.context), null, 2);
+    }
+    
+    // Add file info if available
+    if (log.file) {
+      logText += `\n\nFile: ${log.file}${log.line ? ':' + log.line : ''}`;
+    }
+    
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(logText);
+      // Optional: Show a toast notification
+      console.log('Log copied to clipboard!');
     }
   };
 
@@ -520,7 +537,7 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
                       <div className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">Context Details</div>
                       <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-3 overflow-x-auto">
                         <pre className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
-                          {JSON.stringify(JSON.parse(log.context), null, 2)}
+                          {JSON.stringify(JSON.parse(log.context || '{}'), null, 2)}
                         </pre>
                       </div>
                     </div>
@@ -529,7 +546,10 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
                   {!expandedLogs.has(log.id) && log.context && log.context !== '{}' && (
                     <div className="mt-2">
                       <button
-                        onClick={() => toggleLogExpansion(log.id)}
+                        onClick={() => {
+                          console.log('View details clicked for log:', log.id, 'context:', log.context);
+                          toggleLogExpansion(log.id);
+                        }}
                         className="text-xs text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-medium"
                       >
                         View details...
