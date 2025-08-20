@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom base styles */
+@layer base {
+  html {
+    @apply h-full;
+  }
+  
+  body {
+    @apply h-full m-0 p-0 font-sans antialiased;
+    @apply bg-white dark:bg-dark-bg;
+    @apply text-gray-900 dark:text-dark-text;
+    @apply overflow-hidden; /* Prevent body scroll in Electron */
+  }
+  
+  #root {
+    @apply h-full;
+  }
+  
+  /* Scrollbar styling */
+  ::-webkit-scrollbar {
+    @apply w-2;
+  }
+  
+  ::-webkit-scrollbar-track {
+    @apply bg-gray-100 dark:bg-dark-surface;
+  }
+  
+  ::-webkit-scrollbar-thumb {
+    @apply bg-gray-300 dark:bg-gray-600 rounded;
+  }
+  
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-gray-400 dark:bg-gray-500;
+  }
+}
+
+/* Custom component styles */
+@layer components {
+  .btn-primary {
+    @apply bg-primary-500 hover:bg-primary-600 text-white px-4 py-2 rounded-md;
+    @apply transition-colors duration-200;
+    @apply focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2;
+  }
+  
+  .btn-secondary {
+    @apply bg-gray-200 hover:bg-gray-300 text-gray-900 px-4 py-2 rounded-md;
+    @apply dark:bg-dark-surface dark:hover:bg-gray-600 dark:text-dark-text;
+    @apply transition-colors duration-200;
+    @apply focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2;
+  }
+  
+  .sidebar-item {
+    @apply flex items-center px-4 py-3 text-sm font-medium rounded-lg;
+    @apply text-gray-700 dark:text-gray-300;
+    @apply hover:bg-gray-100 dark:hover:bg-dark-surface;
+    @apply transition-colors duration-150;
+  }
+  
+  .sidebar-item.active {
+    @apply bg-primary-100 text-primary-700;
+    @apply dark:bg-primary-900 dark:text-primary-200;
+  }
+  
+  .log-entry {
+    @apply border-b border-gray-200 dark:border-dark-border;
+    @apply px-4 py-3 hover:bg-gray-50 dark:hover:bg-dark-surface;
+    @apply transition-colors duration-150;
+  }
+  
+  .log-entry.debug {
+    @apply border-l-4 border-l-severity-debug;
+  }
+  
+  .log-entry.info {
+    @apply border-l-4 border-l-severity-info;
+  }
+  
+  .log-entry.warning {
+    @apply border-l-4 border-l-severity-warning;
+  }
+  
+  .log-entry.error {
+    @apply border-l-4 border-l-severity-error;
+  }
+  
+  .log-entry.critical {
+    @apply border-l-4 border-l-severity-critical bg-red-50 dark:bg-red-900/20;
+  }
+  
+  .log-entry.dump {
+    @apply border-l-4 border-l-severity-dump bg-purple-50 dark:bg-purple-900/20;
+  }
+}
+
+/* Custom utilities */
+@layer utilities {
+  .text-mono {
+    font-family: 'JetBrains Mono', 'Consolas', 'Monaco', monospace;
+  }
+}
