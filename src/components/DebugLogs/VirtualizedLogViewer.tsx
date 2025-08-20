@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { VariableSizeList as List } from 'react-window';
+import AutoSizer from 'react-virtualized-auto-sizer';
 import { LogEntry, Site } from '../../types';
 
 interface VirtualizedLogViewerProps {
@@ -23,6 +24,10 @@ interface LogItemProps {
 const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
   const { logs, expandedLogs, onToggleExpansion, onCopyLog } = data;
   const log = logs[index];
+
+  if (!log) {
+    return <div style={style}>No log data at index {index}</div>;
+  }
 
   const getLogIcon = (level: string) => {
     switch (level.toUpperCase()) {
@@ -216,10 +221,20 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
   const listRef = useRef<any>(null);
 
-    const filteredLogs = useMemo(() => 
-    logs.filter(log => selectedLevels.has(log.level)),
-    [logs, selectedLevels]
-  );
+  // Debug logs state changes
+  useEffect(() => {
+    console.log('VirtualizedLogViewer - Logs state changed:', {
+      logsCount: logs.length,
+      selectedLevels: Array.from(selectedLevels),
+      isLoading,
+      error
+    });
+  }, [logs, selectedLevels, isLoading, error]);
+
+  const filteredLogs = useMemo(() => {
+    const filtered = logs.filter(log => selectedLevels.has(log.level));
+    return filtered;
+  }, [logs, selectedLevels]);
 
   // Height cache for variable sizing
   const itemHeights = useRef<Map<number, number>>(new Map());
@@ -278,8 +293,8 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
         setError(null);
 
         // Generate a large number of demo logs for performance testing
-        console.log('Loading large demo dataset for virtualization testing...');
-        setLogs(generateLargeDemoLogs(1000)); // Generate 1000 demo logs
+        const demoLogs = generateLargeDemoLogs(1000);
+        setLogs(demoLogs);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load log file');
         console.error('Log watcher error:', err);
@@ -430,7 +445,7 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   }
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="flex-1 flex flex-col h-full">
       {/* Log Controls */}
       <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <div className="flex items-center space-x-4">
@@ -514,8 +529,17 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
       </div>
 
       {/* Virtualized Log Entries */}
-      <div className="flex-1">
-        {filteredLogs.length === 0 ? (
+      <div className="flex-1 min-h-0">
+        {isLoading ? (
+          <div className="flex-1 flex items-center justify-center p-8">
+            <div className="text-center">
+              <svg className="w-8 h-8 mx-auto mb-4 text-gray-400 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              <p className="text-gray-600 dark:text-gray-400">Loading logs...</p>
+            </div>
+          </div>
+        ) : filteredLogs.length === 0 ? (
           <div className="flex-1 flex items-center justify-center p-8">
             <div className="text-center">
               <svg className="w-12 h-12 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -530,18 +554,28 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
             </div>
           </div>
         ) : (
-          <List
-            ref={listRef}
-            height={600}
-            width="100%" 
-            itemCount={filteredLogs.length}
-            itemSize={getItemHeight}
-            itemData={listData}
-            className="flex-1"
-            style={{ height: '100%' }}
-          >
-            {LogItem}
-          </List>
+          <div className="w-full" style={{ height: 'calc(100vh - 300px)', minHeight: '400px' }}>
+            <AutoSizer>
+              {({ height, width }) => {
+                // Ensure minimum dimensions
+                const actualHeight = Math.max(height, 300);
+                const actualWidth = Math.max(width, 300);
+                
+                return (
+                  <List
+                    ref={listRef}
+                    height={actualHeight}
+                    width={actualWidth}
+                    itemCount={filteredLogs.length}
+                    itemSize={getItemHeight}
+                    itemData={listData}
+                  >
+                    {LogItem}
+                  </List>
+                );
+              }}
+            </AutoSizer>
+          </div>
         )}
       </div>
     </div>
