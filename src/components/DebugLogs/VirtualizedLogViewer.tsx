@@ -1,0 +1,491 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { FixedSizeList as List } from 'react-window';
+import { LogEntry, Site } from '../../types';
+
+interface VirtualizedLogViewerProps {
+  site: Site;
+  isWatching: boolean;
+  onWatchingChange: (watching: boolean) => void;
+}
+
+interface LogItemProps {
+  index: number;
+  style: React.CSSProperties;
+  data: {
+    logs: LogEntry[];
+    expandedLogs: Set<string>;
+    onToggleExpansion: (logId: string) => void;
+    onCopyLog: (log: LogEntry) => void;
+  };
+}
+
+const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
+  const { logs, expandedLogs, onToggleExpansion, onCopyLog } = data;
+  const log = logs[index];
+
+  const getLogIcon = (level: string) => {
+    switch (level.toUpperCase()) {
+      case 'ERROR':
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        );
+      case 'WARNING':
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
+          </svg>
+        );
+      case 'INFO':
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        );
+      case 'DEBUG':
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        );
+      case 'DUMP':
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        );
+      default:
+        return (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        );
+    }
+  };
+
+  const getLogLevelColor = (level: string) => {
+    switch (level.toUpperCase()) {
+      case 'ERROR': return 'text-red-600 dark:text-red-400';
+      case 'WARNING': return 'text-yellow-600 dark:text-yellow-400';
+      case 'INFO': return 'text-blue-600 dark:text-blue-400';
+      case 'DEBUG': return 'text-gray-600 dark:text-gray-400';
+      case 'DUMP': return 'text-purple-600 dark:text-purple-400';
+      default: return 'text-gray-800 dark:text-gray-200';
+    }
+  };
+
+  const getLogLevelBg = (level: string) => {
+    switch (level.toUpperCase()) {
+      case 'ERROR': return 'bg-red-50 dark:bg-red-900/10 border-l-red-500';
+      case 'WARNING': return 'bg-yellow-50 dark:bg-yellow-900/10 border-l-yellow-500';
+      case 'INFO': return 'bg-blue-50 dark:bg-blue-900/10 border-l-blue-500';
+      case 'DEBUG': return 'bg-gray-50 dark:bg-gray-900/10 border-l-gray-500';
+      case 'DUMP': return 'bg-purple-50 dark:bg-purple-900/10 border-l-purple-500';
+      default: return 'bg-white dark:bg-dark-surface border-l-gray-300';
+    }
+  };
+
+  const formatTime = (timestamp: Date) => {
+    return timestamp.toLocaleTimeString([], { 
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  };
+
+  const getRelativeTime = (timestamp: Date) => {
+    const now = new Date();
+    const diff = now.getTime() - timestamp.getTime();
+    const seconds = Math.floor(diff / 1000);
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+
+    if (seconds < 60) return `${seconds}s ago`;
+    if (minutes < 60) return `${minutes}m ago`;
+    if (hours < 24) return `${hours}h ago`;
+    return timestamp.toLocaleDateString();
+  };
+
+  const isExpanded = expandedLogs.has(log.id);
+  const hasContext = log.context && log.context !== '{}';
+
+  return (
+    <div style={style}>
+      <div className="group relative hover:bg-gray-50 dark:hover:bg-dark-surface/50 transition-colors border-b border-gray-100 dark:border-dark-border/50">
+        <div className={`p-4 border-l-4 ${getLogLevelBg(log.level)}`}>
+          <div className="flex items-start justify-between mb-2">
+            <div className="flex items-center space-x-3">
+              <div className={`flex items-center ${getLogLevelColor(log.level)}`}>
+                {getLogIcon(log.level)}
+              </div>
+              <div className="flex items-center space-x-2">
+                <span className={`text-xs font-bold uppercase tracking-wide ${getLogLevelColor(log.level)}`}>
+                  {log.level}
+                </span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {formatTime(log.timestamp)}
+                </span>
+                <span className="text-xs text-gray-400 dark:text-gray-500">
+                  {getRelativeTime(log.timestamp)}
+                </span>
+              </div>
+            </div>
+            
+            <div className="flex items-center space-x-2">
+              {log.file && (
+                <div className="text-xs text-gray-500 dark:text-gray-400 font-mono bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">
+                  {log.file.split('/').pop()}{log.line && `:${log.line}`}
+                </div>
+              )}
+              
+              {/* Action Buttons */}
+              <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center space-x-1">
+                <button
+                  onClick={() => onCopyLog(log)}
+                  className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  title="Copy to clipboard"
+                >
+                  <svg className="w-3 h-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                </button>
+                
+                {hasContext && (
+                  <button
+                    onClick={() => onToggleExpansion(log.id)}
+                    className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                    title="Toggle details"
+                  >
+                    <svg 
+                      className={`w-3 h-3 text-gray-500 transition-transform ${
+                        isExpanded ? 'rotate-180' : ''
+                      }`} 
+                      fill="none" 
+                      stroke="currentColor" 
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          
+          <div className="text-sm text-gray-800 dark:text-gray-200 mb-2 font-mono leading-relaxed">
+            {log.message}
+          </div>
+          
+          {hasContext && isExpanded && (
+            <div className="mt-3 border-t border-gray-200 dark:border-gray-700 pt-3">
+              <div className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">Context Details</div>
+              <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-3 overflow-x-auto">
+                <pre className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
+                  {JSON.stringify(JSON.parse(log.context || '{}'), null, 2)}
+                </pre>
+              </div>
+            </div>
+          )}
+          
+          {!isExpanded && hasContext && (
+            <div className="mt-2">
+              <button
+                onClick={() => onToggleExpansion(log.id)}
+                className="text-xs text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-medium"
+              >
+                View details...
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWatching, onWatchingChange }) => {
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set());
+  const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
+
+  // Initialize log watching
+  useEffect(() => {
+    if (!site) return;
+
+    const initializeLogWatcher = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+
+        // Generate a large number of demo logs for performance testing
+        console.log('Loading large demo dataset for virtualization testing...');
+        setLogs(generateLargeDemoLogs(1000)); // Generate 1000 demo logs
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load log file');
+        console.error('Log watcher error:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    initializeLogWatcher();
+  }, [site, isWatching]);
+
+  // Generate large demo logs for performance testing
+  const generateLargeDemoLogs = (count: number): LogEntry[] => {
+    const demoLogs: LogEntry[] = [];
+    const levels = ['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP'];
+    const messages = [
+      'Fatal error: Uncaught Error: Call to undefined function wp_get_current_user()',
+      'Warning: Invalid argument supplied for foreach() in plugin file',
+      'User login successful from IP address',
+      'Database query executed successfully',
+      'Cache miss for post meta data',
+      'Plugin activation hook fired',
+      'Theme template file loaded',
+      'WooCommerce order processing started',
+      'Email notification sent successfully',
+      'WordPress core update available'
+    ];
+
+    for (let i = 0; i < count; i++) {
+      const level = levels[Math.floor(Math.random() * levels.length)];
+      const message = messages[Math.floor(Math.random() * messages.length)];
+      const timestamp = new Date(Date.now() - (i * 1000 * Math.random() * 3600)); // Random times in last few hours
+
+      demoLogs.push({
+        id: `log_${i}`,
+        timestamp,
+        level: level as 'ERROR' | 'WARNING' | 'INFO' | 'DEBUG' | 'DUMP',
+        message: `${message} (Entry #${i + 1})`,
+        file: `/wp-content/${Math.random() > 0.5 ? 'themes' : 'plugins'}/example/file.php`,
+        line: Math.floor(Math.random() * 500) + 1,
+        context: Math.random() > 0.7 ? JSON.stringify({
+          entry_number: i + 1,
+          random_data: Math.random().toString(36),
+          performance_metric: `${(Math.random() * 100).toFixed(2)}ms`,
+          memory_usage: `${(Math.random() * 50 + 10).toFixed(1)} MB`
+        }) : '{}',
+        raw: `[${timestamp.toISOString()}] ${level}: ${message}`
+      });
+    }
+
+    return demoLogs.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  };
+
+  const toggleLogExpansion = useCallback((logId: string) => {
+    setExpandedLogs(prev => {
+      const newExpanded = new Set(prev);
+      if (newExpanded.has(logId)) {
+        newExpanded.delete(logId);
+      } else {
+        newExpanded.add(logId);
+      }
+      return newExpanded;
+    });
+  }, []);
+
+  const copyLogToClipboard = useCallback(async (log: LogEntry) => {
+    const logText = `[${log.level}] ${log.timestamp.toISOString()} - ${log.message}`;
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(logText);
+    }
+  }, []);
+
+  const getLogLevelColor = (level: string) => {
+    switch (level.toUpperCase()) {
+      case 'ERROR': return 'text-red-600 dark:text-red-400';
+      case 'WARNING': return 'text-yellow-600 dark:text-yellow-400';
+      case 'INFO': return 'text-blue-600 dark:text-blue-400';
+      case 'DEBUG': return 'text-gray-600 dark:text-gray-400';
+      case 'DUMP': return 'text-purple-600 dark:text-purple-400';
+      default: return 'text-gray-800 dark:text-gray-200';
+    }
+  };
+
+  const getLogLevelBg = (level: string) => {
+    switch (level.toUpperCase()) {
+      case 'ERROR': return 'bg-red-50 dark:bg-red-900/10 border-l-red-500';
+      case 'WARNING': return 'bg-yellow-50 dark:bg-yellow-900/10 border-l-yellow-500';
+      case 'INFO': return 'bg-blue-50 dark:bg-blue-900/10 border-l-blue-500';
+      case 'DEBUG': return 'bg-gray-50 dark:bg-gray-900/10 border-l-gray-500';
+      case 'DUMP': return 'bg-purple-50 dark:bg-purple-900/10 border-l-purple-500';
+      default: return 'bg-white dark:bg-dark-surface border-l-gray-300';
+    }
+  };
+
+  const filteredLogs = useMemo(() => 
+    logs.filter(log => selectedLevels.has(log.level)),
+    [logs, selectedLevels]
+  );
+
+  const clearLogs = () => {
+    if (window.confirm('Clear all logs? This action cannot be undone.')) {
+      setLogs([]);
+    }
+  };
+
+  const listData = useMemo(() => ({
+    logs: filteredLogs,
+    expandedLogs,
+    onToggleExpansion: toggleLogExpansion,
+    onCopyLog: copyLogToClipboard
+  }), [filteredLogs, expandedLogs, toggleLogExpansion, copyLogToClipboard]);
+
+  if (isLoading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <div className="text-center">
+          <svg className="w-8 h-8 animate-spin mx-auto mb-2 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <p className="text-gray-600 dark:text-gray-400">Loading log file...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <div className="text-center max-w-md">
+          <svg className="w-12 h-12 mx-auto mb-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
+            Cannot Load Log File
+          </h3>
+          <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-500">
+            File: {site.logPath}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col">
+      {/* Log Controls */}
+      <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
+        <div className="flex items-center space-x-4">
+          <div className="flex items-center">
+            <span className="text-sm text-gray-600 dark:text-gray-400 mr-2">Status:</span>
+            <div className={`flex items-center px-2 py-1 rounded-full text-xs font-medium ${
+              isWatching 
+                ? 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-400' 
+                : 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-400'
+            }`}>
+              <div className={`w-2 h-2 rounded-full mr-1 ${
+                isWatching ? 'bg-green-500 animate-pulse' : 'bg-gray-400'
+              }`} />
+              {isWatching ? 'Watching' : 'Paused'}
+            </div>
+          </div>
+          
+          <div className="text-sm text-gray-600 dark:text-gray-400">
+            <span className="font-medium">{filteredLogs.length}</span> of <span className="font-medium">{logs.length}</span> entries
+            <span className="ml-2 text-xs bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 px-2 py-1 rounded">
+              Virtualized
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          {/* Level Filter Buttons */}
+          <div className="flex items-center space-x-1 mr-4">
+            {['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP'].map(level => (
+              <button
+                key={level}
+                onClick={() => {
+                  setSelectedLevels(prev => {
+                    const newSelected = new Set(prev);
+                    if (newSelected.has(level)) {
+                      newSelected.delete(level);
+                    } else {
+                      newSelected.add(level);
+                    }
+                    return newSelected;
+                  });
+                }}
+                className={`px-2 py-1 text-xs rounded-md font-medium transition-colors ${
+                  selectedLevels.has(level)
+                    ? `${getLogLevelColor(level)} ${getLogLevelBg(level)}`
+                    : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                }`}
+                title={`Toggle ${level} logs`}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+          
+          <button
+            onClick={() => setAutoScroll(!autoScroll)}
+            className={`px-3 py-1 text-xs rounded-md transition-colors ${
+              autoScroll 
+                ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/20 dark:text-primary-400' 
+                : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
+            }`}
+          >
+            Auto-scroll
+          </button>
+          
+          <button
+            onClick={() => onWatchingChange(!isWatching)}
+            className="btn-secondary text-xs"
+          >
+            {isWatching ? 'Pause' : 'Resume'}
+          </button>
+          
+          <button
+            onClick={clearLogs}
+            className="btn-secondary text-xs"
+            disabled={logs.length === 0}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+
+      {/* Virtualized Log Entries */}
+      <div className="flex-1">
+        {filteredLogs.length === 0 ? (
+          <div className="flex-1 flex items-center justify-center p-8">
+            <div className="text-center">
+              <svg className="w-12 h-12 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <p className="text-gray-600 dark:text-gray-400">
+                {logs.length === 0 ? 'No log entries found' : 'No entries match current filter'}
+              </p>
+              <p className="text-sm text-gray-500 dark:text-gray-500 mt-1">
+                {logs.length === 0 ? 'Logs will appear here as they are generated' : 'Try adjusting the log level filters above'}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <List
+            height={600}
+            width="100%" 
+            itemCount={filteredLogs.length}
+            itemSize={120}
+            itemData={listData}
+            className="flex-1"
+            style={{ height: '100%' }}
+          >
+            {LogItem}
+          </List>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default VirtualizedLogViewer;

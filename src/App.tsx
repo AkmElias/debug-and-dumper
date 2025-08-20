@@ -4,12 +4,14 @@ import Sidebar from './components/Layout/Sidebar';
 import Header from './components/Layout/Header';
 import SiteManager from './components/DebugLogs/SiteManager';
 import LogViewer from './components/DebugLogs/LogViewer';
+import VirtualizedLogViewer from './components/DebugLogs/VirtualizedLogViewer';
 import { Site } from './types';
 
 // Debug Logs Section with Site Management
 const DebugLogsSection = () => {
   const [activeSite, setActiveSite] = useState<Site | null>(null);
   const [isWatching, setIsWatching] = useState(true);
+  const [useVirtualization, setUseVirtualization] = useState(false);
 
   const handleSiteSelected = (site: Site) => {
     setActiveSite(site);
@@ -22,12 +24,54 @@ const DebugLogsSection = () => {
         activeSiteId={activeSite?.id}
       />
       
+      {/* Performance Mode Toggle */}
+      {activeSite && (
+        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-900/10 border-b border-blue-200 dark:border-blue-800">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <span className="text-sm font-medium text-blue-800 dark:text-blue-200">Performance Mode:</span>
+              <button
+                onClick={() => setUseVirtualization(!useVirtualization)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                  useVirtualization 
+                    ? 'bg-blue-600' 
+                    : 'bg-gray-200 dark:bg-gray-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    useVirtualization ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+              <span className="text-sm text-blue-700 dark:text-blue-300">
+                {useVirtualization ? 'Virtualized (1000+ entries)' : 'Standard (8 entries)'}
+              </span>
+            </div>
+            <div className="text-xs text-blue-600 dark:text-blue-400">
+              {useVirtualization 
+                ? '🚀 Optimized for large datasets with react-window virtualization' 
+                : '🎨 Beautiful detailed view for smaller datasets'
+              }
+            </div>
+          </div>
+        </div>
+      )}
+      
       {activeSite ? (
-        <LogViewer 
-          site={activeSite}
-          isWatching={isWatching}
-          onWatchingChange={setIsWatching}
-        />
+        useVirtualization ? (
+          <VirtualizedLogViewer 
+            site={activeSite}
+            isWatching={isWatching}
+            onWatchingChange={setIsWatching}
+          />
+        ) : (
+          <LogViewer 
+            site={activeSite}
+            isWatching={isWatching}
+            onWatchingChange={setIsWatching}
+          />
+        )
       ) : (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
