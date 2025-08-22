@@ -6,24 +6,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // File operations
   selectLogFile: () => ipcRenderer.invoke('select-log-file'),
   readLogFile: (filePath) => ipcRenderer.invoke('read-log-file', filePath),
+  clearLogFile: (filePath) => ipcRenderer.invoke('clear-log-file', filePath),
   
   // File watching
-  watchLogFile: (filePath) => {
-    return new Promise((resolve) => {
-      ipcRenderer.invoke('watch-log-file', filePath).then(watcherId => {
-        // Set up listener for file changes
-        const changeListener = (event, data) => {
-          if (data.watcherId === watcherId) {
-            // Return the content when file changes
-            resolve(data.content);
-          }
-        };
-        
-        ipcRenderer.on('log-file-changed', changeListener);
-        resolve(watcherId);
-      });
-    });
-  },
+  watchLogFile: (filePath) => ipcRenderer.invoke('watch-log-file', filePath),
   stopWatchingLogFile: (watcherId) => ipcRenderer.invoke('stop-watching-log-file', watcherId),
   
   // App info

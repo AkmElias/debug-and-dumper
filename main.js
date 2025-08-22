@@ -139,11 +139,25 @@ ipcMain.handle('read-log-file', async (event, filePath) => {
   }
 });
 
+// Clear (truncate) log file
+ipcMain.handle('clear-log-file', async (event, filePath) => {
+  const fs = require('fs').promises;
+  
+  try {
+    await fs.writeFile(filePath, '', 'utf8');
+    console.log('Log file cleared:', filePath);
+    return true;
+  } catch (error) {
+    console.error('Failed to clear log file:', error);
+    throw error;
+  }
+});
+
 // File watching with chokidar
 const chokidar = require('chokidar');
 const activeWatchers = new Map();
 
-ipcMain.handle('watch-log-file', async (event, filePath, callback) => {
+ipcMain.handle('watch-log-file', async (event, filePath) => {
   try {
     const watcher = chokidar.watch(filePath, {
       persistent: true,

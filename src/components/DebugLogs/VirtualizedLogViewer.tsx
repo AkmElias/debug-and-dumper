@@ -6,8 +6,10 @@ import LogSearch from './LogSearch';
 import LogFilters from './LogFilters';
 import LogExport from './LogExport';
 import LogStatistics from './LogStatistics';
+import FileManager from './FileManager';
 import HighlightedText from '../Common/HighlightedText';
 import { highlightSearchMatches } from '../../utils/searchUtils';
+import { LogFileService } from '../../services/LogFileService';
 
 interface VirtualizedLogViewerProps {
   site: Site;
@@ -250,11 +252,15 @@ const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
 
 const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWatching, onWatchingChange }) => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
+  
+  // Real file integration state
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [parseStats, setParseStats] = useState<{ totalLines: number; skippedLines: number; errors: string[] } | null>(null);
   
   // Search and filter state management
   const [searchFilteredLogs, setSearchFilteredLogs] = useState<LogEntry[]>([]);
@@ -273,6 +279,15 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   });
   
   const listRef = useRef<any>(null);
+  const logFileService = LogFileService.getInstance();
+
+  // Auto-load site's log file on component mount
+  useEffect(() => {
+    if (site?.logPath && site.logPath !== '/Users/demo/wordpress/wp-content/debug.log' && !selectedFilePath) {
+      console.log('Auto-loading site log file:', site.logPath);
+      handleFileSelected(site.logPath);
+    }
+  }, [site?.logPath]);
 
   // Debug logs state changes
   useEffect(() => {
@@ -372,76 +387,121 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
     resetItemHeights();
   }, [expandedLogs, resetItemHeights]);
 
-  const clearLogs = () => {
-    if (window.confirm('Clear all logs? This action cannot be undone.')) {
-      setLogs([]);
-    }
-  };
+  // Handle file selection
+  const handleFileSelected = useCallback(async (filePath: string) => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      setSelectedFilePath(filePath);
 
-  // Initialize log watching
-  useEffect(() => {
-    if (!site) return;
-
-    const initializeLogWatcher = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-
-        // Generate a large number of demo logs for performance testing
-        const demoLogs = generateLargeDemoLogs(1000);
-        setLogs(demoLogs);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load log file');
-        console.error('Log watcher error:', err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    initializeLogWatcher();
-  }, [site, isWatching]);
-
-  // Generate large demo logs for performance testing
-  const generateLargeDemoLogs = (count: number): LogEntry[] => {
-    const demoLogs: LogEntry[] = [];
-    const levels = ['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP'];
-    const messages = [
-      'Fatal error: Uncaught Error: Call to undefined function wp_get_current_user()',
-      'Warning: Invalid argument supplied for foreach() in plugin file',
-      'User login successful from IP address',
-      'Database query executed successfully',
-      'Cache miss for post meta data',
-      'Plugin activation hook fired',
-      'Theme template file loaded',
-      'WooCommerce order processing started',
-      'Email notification sent successfully',
-      'WordPress core update available'
-    ];
-
-    for (let i = 0; i < count; i++) {
-      const level = levels[Math.floor(Math.random() * levels.length)];
-      const message = messages[Math.floor(Math.random() * messages.length)];
-      const timestamp = new Date(Date.now() - (i * 1000 * Math.random() * 3600)); // Random times in last few hours
-
-      demoLogs.push({
-        id: `log_${i}`,
-        timestamp,
-        level: level as 'ERROR' | 'WARNING' | 'INFO' | 'DEBUG' | 'DUMP',
-        message: `${message} (Entry #${i + 1})`,
-        file: `/wp-content/${Math.random() > 0.5 ? 'themes' : 'plugins'}/example/file.php`,
-        line: Math.floor(Math.random() * 500) + 1,
-        context: Math.random() > 0.7 ? JSON.stringify({
-          entry_number: i + 1,
-          random_data: Math.random().toString(36),
-          performance_metric: `${(Math.random() * 100).toFixed(2)}ms`,
-          memory_usage: `${(Math.random() * 50 + 10).toFixed(1)} MB`
-        }) : '{}',
-        raw: `[${timestamp.toISOString()}] ${level}: ${message}`
+      console.log(`Loading log file: ${filePath}`);
+      const parseResult = await logFileService.readLogFile(filePath);
+      
+      setLogs(parseResult.logs);
+      setParseStats({
+        totalLines: parseResult.totalLines,
+        skippedLines: parseResult.skippedLines,
+        errors: parseResult.errors
       });
-    }
 
-    return demoLogs.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  };
+      console.log(`Loaded ${parseResult.logs.length} log entries from ${parseResult.totalLines} lines`);
+      
+      if (parseResult.errors.length > 0) {
+        console.warn(`${parseResult.errors.length} parse errors:`, parseResult.errors);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load log file');
+      console.error('Log file loading error:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [logFileService]);
+
+  // Handle watching changes
+  const handleWatchingChange = useCallback(async (watching: boolean) => {
+    if (!selectedFilePath) return;
+
+    try {
+      if (watching) {
+        console.log(`Starting file watch for: ${selectedFilePath}`);
+        const watcherId = await logFileService.startWatching(selectedFilePath, (updatedLogs) => {
+          console.log(`File updated: received ${updatedLogs.length} logs`);
+          setLogs(updatedLogs);
+          
+          // Auto-scroll to bottom if enabled
+          if (autoScroll && listRef.current) {
+            setTimeout(() => {
+              listRef.current.scrollToItem(0, 'start');
+            }, 100);
+          }
+        });
+        
+        if (watcherId) {
+          onWatchingChange(true);
+        }
+      } else {
+        console.log(`Stopping file watch for: ${selectedFilePath}`);
+        const success = await logFileService.stopWatching(selectedFilePath);
+        if (success) {
+          onWatchingChange(false);
+        }
+      }
+    } catch (err) {
+      console.error('File watching error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to toggle file watching');
+    }
+  }, [selectedFilePath, logFileService, onWatchingChange, autoScroll]);
+
+  // Auto-start watching when a site file is loaded
+  useEffect(() => {
+    if (selectedFilePath && !isWatching) {
+      console.log('Auto-starting file watch for loaded site file');
+      setTimeout(() => {
+        handleWatchingChange(true);
+      }, 1000);
+    }
+  }, [selectedFilePath, isWatching, handleWatchingChange]);
+
+  // Handle clearing log file
+  const handleClearLogFile = useCallback(async () => {
+    if (!selectedFilePath) return;
+
+    const confirmed = window.confirm(
+      'Are you sure you want to clear this log file?\n\n' +
+      'This will permanently delete ALL log entries from the file.\n' +
+      'This action cannot be undone!'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setIsLoading(true);
+      const success = await logFileService.clearLogFile(selectedFilePath);
+      
+      if (success) {
+        // Clear the frontend logs immediately
+        setLogs([]);
+        console.log('Log file cleared successfully');
+        
+        // Show success message
+        alert('Log file has been cleared successfully!');
+      } else {
+        alert('Failed to clear log file. Please try again.');
+      }
+    } catch (error) {
+      console.error('Error clearing log file:', error);
+      alert('Error clearing log file: ' + (error instanceof Error ? error.message : 'Unknown error'));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [selectedFilePath, logFileService]);
+
+  // Initialize with empty state (no demo data)
+  useEffect(() => {
+    setIsLoading(false);
+    setError(null);
+    setLogs([]);
+  }, []);
 
   const toggleLogExpansion = useCallback((logId: string) => {
     setExpandedLogs(prev => {
@@ -545,6 +605,44 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
 
   return (
     <div className="flex-1 flex flex-col h-full">
+      {/* File Manager - only show if no valid site log file */}
+      {(!site?.logPath || site.logPath === '/Users/demo/wordpress/wp-content/debug.log') && (
+        <FileManager 
+          onFileSelected={handleFileSelected}
+          onWatchingChange={handleWatchingChange}
+          className="mb-4"
+        />
+      )}
+
+      {/* Parse Statistics */}
+      {parseStats && parseStats.errors.length > 0 && (
+        <div className="mb-4 bg-yellow-50 dark:bg-yellow-900/10 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3">
+          <div className="flex items-center">
+            <svg className="w-5 h-5 text-yellow-400 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
+              Parse Warning: {parseStats.skippedLines} lines could not be parsed
+            </span>
+          </div>
+          <details className="mt-2">
+            <summary className="text-xs text-yellow-700 dark:text-yellow-300 cursor-pointer">
+              View parse errors ({parseStats.errors.length})
+            </summary>
+            <div className="mt-2 text-xs text-yellow-700 dark:text-yellow-300 max-h-32 overflow-y-auto">
+              {parseStats.errors.slice(0, 10).map((error, index) => (
+                <div key={index} className="mb-1">{error}</div>
+              ))}
+              {parseStats.errors.length > 10 && (
+                <div className="text-yellow-600 dark:text-yellow-400">
+                  ... and {parseStats.errors.length - 10} more errors
+                </div>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
       {/* Log Controls */}
       <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <div className="flex items-center space-x-4">
@@ -565,7 +663,7 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
           <div className="text-sm text-gray-600 dark:text-gray-400">
             <span className="font-medium">{filteredLogs.length}</span> of <span className="font-medium">{logs.length}</span> entries
             <span className="ml-2 text-xs bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 px-2 py-1 rounded">
-              Virtualized
+              {selectedFilePath ? 'Live File' : 'No File'}
             </span>
           </div>
         </div>
@@ -611,18 +709,12 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
           </button>
           
           <button
-            onClick={() => onWatchingChange(!isWatching)}
-            className="btn-secondary text-xs"
+            onClick={handleClearLogFile}
+            className="btn-danger text-xs"
+            disabled={logs.length === 0 || !selectedFilePath}
+            title="Permanently clear the log file"
           >
-            {isWatching ? 'Pause' : 'Resume'}
-          </button>
-          
-          <button
-            onClick={clearLogs}
-            className="btn-secondary text-xs"
-            disabled={logs.length === 0}
-          >
-            Clear
+            🗑️ Clear File
           </button>
         </div>
       </div>

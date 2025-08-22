@@ -52,6 +52,12 @@
     @apply focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2;
   }
   
+  .btn-danger {
+    @apply bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-md;
+    @apply transition-colors duration-200;
+    @apply focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2;
+  }
+  
   .sidebar-item {
     @apply flex items-center px-4 py-3 text-sm font-medium rounded-lg;
     @apply text-gray-700 dark:text-gray-300;

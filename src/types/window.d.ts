@@ -3,6 +3,7 @@ interface ElectronAPI {
   // File operations
   selectLogFile: () => Promise<string | null>;
   readLogFile: (filePath: string) => Promise<string>;
+  clearLogFile: (filePath: string) => Promise<boolean>;
   
   // File watching
   watchLogFile: (filePath: string) => Promise<string>;

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { LogEntry, Site } from '../../types';
+import { LogFileService } from '../../services/LogFileService';
 
 interface LogViewerProps {
   site: Site;
@@ -14,7 +15,38 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
   const [autoScroll, setAutoScroll] = useState(true);
   const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
+  const [isFileWatching, setIsFileWatching] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
+  const logFileService = LogFileService.getInstance();
+
+  // Handle watching changes
+  const handleWatchingChange = async (shouldWatch: boolean) => {
+    const logPath = site.logPath;
+    if (!logPath || logPath === '/Users/demo/wordpress/wp-content/debug.log') {
+      console.log('Cannot watch demo/invalid file path');
+      return;
+    }
+
+    try {
+      if (shouldWatch) {
+        const watcherId = await logFileService.startWatching(logPath, (updatedLogs) => {
+          setLogs(updatedLogs);
+        });
+        
+        if (watcherId) {
+          setIsFileWatching(true);
+          onWatchingChange(true);
+        }
+      } else {
+        await logFileService.stopWatching(logPath);
+        setIsFileWatching(false);
+        onWatchingChange(false);
+      }
+    } catch (err) {
+      console.error('Watching error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to toggle file watching');
+    }
+  };
 
   // Initialize log watching
   useEffect(() => {
@@ -25,9 +57,25 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
         setIsLoading(true);
         setError(null);
 
-        // For now, always use demo data while we complete the UI
-        console.log('Loading demo data for site:', site.name);
-        setLogs(generateDemoLogs());
+        // If site has a log path, use it to load the actual file
+        if (site.logPath && site.logPath !== '/Users/demo/wordpress/wp-content/debug.log') {
+          console.log('Loading real log file for site:', site.name, 'from:', site.logPath);
+          try {
+            const parseResult = await logFileService.readLogFile(site.logPath);
+            setLogs(parseResult.logs);
+
+            if (parseResult.errors.length > 0) {
+              console.warn('Parse errors:', parseResult.errors);
+            }
+          } catch (err) {
+            console.error('Failed to load real log file, falling back to demo data:', err);
+            setLogs(generateDemoLogs());
+          }
+        } else {
+          // Fallback to demo data if no valid log path
+          console.log('Loading demo data for site:', site.name);
+          setLogs(generateDemoLogs());
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load log file');
         console.error('Log watcher error:', err);
@@ -37,7 +85,45 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
     };
 
     initializeLogWatcher();
-  }, [site, isWatching]);
+  }, [site, logFileService]);
+
+  // Handle clearing log file
+  const handleClearLogFile = useCallback(async () => {
+    const logPath = site.logPath;
+    if (!logPath || logPath === '/Users/demo/wordpress/wp-content/debug.log') {
+      alert('Cannot clear demo data. Please select a real log file first.');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      'Are you sure you want to clear this log file?\n\n' +
+      'This will permanently delete ALL log entries from the file.\n' +
+      'This action cannot be undone!'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setIsLoading(true);
+      const success = await logFileService.clearLogFile(logPath);
+      
+      if (success) {
+        // Clear the frontend logs immediately
+        setLogs([]);
+        console.log('Log file cleared successfully');
+        
+        // Show success message
+        alert('Log file has been cleared successfully!');
+      } else {
+        alert('Failed to clear log file. Please try again.');
+      }
+    } catch (error) {
+      console.error('Error clearing log file:', error);
+      alert('Error clearing log file: ' + (error instanceof Error ? error.message : 'Unknown error'));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [site.logPath, logFileService]);
 
   // Generate demo logs for testing
   const generateDemoLogs = (): LogEntry[] => {
@@ -294,12 +380,6 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
 
   const filteredLogs = logs.filter(log => selectedLevels.has(log.level));
 
-  const clearLogs = () => {
-    if (window.confirm('Clear all logs? This action cannot be undone.')) {
-      setLogs([]);
-    }
-  };
-
   const getLogLevelColor = (level: string) => {
     switch (level.toUpperCase()) {
       case 'ERROR': return 'text-red-600 dark:text-red-400';
@@ -371,14 +451,14 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
           <div className="flex items-center">
             <span className="text-sm text-gray-600 dark:text-gray-400 mr-2">Status:</span>
             <div className={`flex items-center px-2 py-1 rounded-full text-xs font-medium ${
-              isWatching 
+              (isWatching || isFileWatching)
                 ? 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-400' 
                 : 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-400'
             }`}>
               <div className={`w-2 h-2 rounded-full mr-1 ${
-                isWatching ? 'bg-green-500 animate-pulse' : 'bg-gray-400'
+                (isWatching || isFileWatching) ? 'bg-green-500 animate-pulse' : 'bg-gray-400'
               }`} />
-              {isWatching ? 'Watching' : 'Paused'}
+              {(isWatching || isFileWatching) ? 'Watching' : 'Paused'}
             </div>
           </div>
           
@@ -426,18 +506,20 @@ const LogViewer: React.FC<LogViewerProps> = ({ site, isWatching, onWatchingChang
           </button>
           
           <button
-            onClick={() => onWatchingChange(!isWatching)}
+            onClick={() => handleWatchingChange(!(isWatching || isFileWatching))}
+            disabled={!site.logPath || site.logPath === '/Users/demo/wordpress/wp-content/debug.log'}
             className="btn-secondary text-xs"
           >
-            {isWatching ? 'Pause' : 'Resume'}
+            {(isWatching || isFileWatching) ? 'Stop Watching' : 'Start Watching'}
           </button>
           
           <button
-            onClick={clearLogs}
-            className="btn-secondary text-xs"
-            disabled={logs.length === 0}
+            onClick={handleClearLogFile}
+            className="btn-danger text-xs"
+            disabled={logs.length === 0 || !site.logPath || site.logPath === '/Users/demo/wordpress/wp-content/debug.log'}
+            title="Permanently clear the log file"
           >
-            Clear
+            🗑️ Clear File
           </button>
         </div>
       </div>
