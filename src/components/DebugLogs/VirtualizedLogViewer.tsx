@@ -2,6 +2,12 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { VariableSizeList as List } from 'react-window';
 import AutoSizer from 'react-virtualized-auto-sizer';
 import { LogEntry, Site } from '../../types';
+import LogSearch from './LogSearch';
+import LogFilters from './LogFilters';
+import LogExport from './LogExport';
+import LogStatistics from './LogStatistics';
+import HighlightedText from '../Common/HighlightedText';
+import { highlightSearchMatches } from '../../utils/searchUtils';
 
 interface VirtualizedLogViewerProps {
   site: Site;
@@ -18,16 +24,40 @@ interface LogItemProps {
     onToggleExpansion: (logId: string) => void;
     onCopyLog: (log: LogEntry) => void;
     onHeightChange?: (index: number, height: number) => void;
+    searchQuery?: string;
+    caseSensitive?: boolean;
+    useRegex?: boolean;
+    searchFields?: {
+      message: boolean;
+      file: boolean;
+      context: boolean;
+    };
   };
 }
 
 const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
-  const { logs, expandedLogs, onToggleExpansion, onCopyLog } = data;
+  const { logs, expandedLogs, onToggleExpansion, onCopyLog, searchQuery, caseSensitive = false, useRegex = false, searchFields } = data;
   const log = logs[index];
 
   if (!log) {
     return <div style={style}>No log data at index {index}</div>;
   }
+
+  // Create highlighted text for message
+  const messageMatches = useMemo(() => {
+    if (!searchQuery || !searchFields?.message) {
+      return [];
+    }
+    return highlightSearchMatches(log.message, searchQuery, caseSensitive, useRegex);
+  }, [log.message, searchQuery, caseSensitive, useRegex, searchFields?.message]);
+
+  // Create highlighted text for file path
+  const fileMatches = useMemo(() => {
+    if (!searchQuery || !searchFields?.file || !log.file) {
+      return [];
+    }
+    return highlightSearchMatches(log.file, searchQuery, caseSensitive, useRegex);
+  }, [log.file, searchQuery, caseSensitive, useRegex, searchFields?.file]);
 
   const getLogIcon = (level: string) => {
     switch (level.toUpperCase()) {
@@ -143,7 +173,10 @@ const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
             <div className="flex items-center space-x-2">
               {log.file && (
                 <div className="text-xs text-gray-500 dark:text-gray-400 font-mono bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">
-                  {log.file.split('/').pop()}{log.line && `:${log.line}`}
+                  <HighlightedText
+                    text={`${log.file.split('/').pop()}${log.line ? `:${log.line}` : ''}`}
+                    matches={fileMatches}
+                  />
                 </div>
               )}
               
@@ -182,7 +215,10 @@ const LogItem: React.FC<LogItemProps> = ({ index, style, data }) => {
           </div>
           
           <div className="text-sm text-gray-800 dark:text-gray-200 mb-2 font-mono leading-relaxed">
-            {log.message}
+            <HighlightedText
+              text={log.message}
+              matches={messageMatches}
+            />
           </div>
           
           {hasContext && isExpanded && (
@@ -219,6 +255,23 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   const [autoScroll, setAutoScroll] = useState(true);
   const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set(['ERROR', 'WARNING', 'INFO', 'DEBUG', 'DUMP']));
+  
+  // Search and filter state management
+  const [searchFilteredLogs, setSearchFilteredLogs] = useState<LogEntry[]>([]);
+  const [advancedFilteredLogs, setAdvancedFilteredLogs] = useState<LogEntry[]>([]);
+  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [isAdvancedFilterActive, setIsAdvancedFilterActive] = useState(false);
+  const [currentSearchQuery, setCurrentSearchQuery] = useState('');
+  const [currentSearchOptions, setCurrentSearchOptions] = useState({
+    caseSensitive: false,
+    useRegex: false,
+    searchFields: {
+      message: true,
+      file: true,
+      context: false
+    }
+  });
+  
   const listRef = useRef<any>(null);
 
   // Debug logs state changes
@@ -232,9 +285,51 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
   }, [logs, selectedLevels, isLoading, error]);
 
   const filteredLogs = useMemo(() => {
-    const filtered = logs.filter(log => selectedLevels.has(log.level));
+    // Start with all logs
+    let baseLogSet = logs;
+    
+    // Apply search filtering first
+    if (isSearchActive && searchFilteredLogs.length < logs.length) {
+      baseLogSet = searchFilteredLogs;
+    }
+    
+    // Apply advanced filtering
+    if (isAdvancedFilterActive && advancedFilteredLogs.length < logs.length) {
+      // If both search and advanced filters are active, apply advanced to search results
+      if (isSearchActive) {
+        baseLogSet = advancedFilteredLogs.filter(log => searchFilteredLogs.includes(log));
+      } else {
+        baseLogSet = advancedFilteredLogs;
+      }
+    }
+    
+    // Apply log level filtering last
+    const filtered = baseLogSet.filter(log => selectedLevels.has(log.level));
     return filtered;
-  }, [logs, selectedLevels]);
+  }, [logs, searchFilteredLogs, advancedFilteredLogs, isSearchActive, isAdvancedFilterActive, selectedLevels]);
+
+  // Handle advanced filter changes
+  const handleAdvancedFilterChange = useCallback((filteredLogs: LogEntry[]) => {
+    setAdvancedFilteredLogs(filteredLogs);
+    setIsAdvancedFilterActive(filteredLogs.length !== logs.length);
+  }, [logs.length]);
+
+  // Handle search filter changes
+  const handleSearchFilterChange = useCallback((
+    filteredLogs: LogEntry[], 
+    searchQuery?: string, 
+    options?: { caseSensitive: boolean; useRegex: boolean; searchFields: { message: boolean; file: boolean; context: boolean } }
+  ) => {
+    setSearchFilteredLogs(filteredLogs);
+    setIsSearchActive(filteredLogs.length !== logs.length || !!searchQuery?.trim());
+    
+    if (searchQuery !== undefined) {
+      setCurrentSearchQuery(searchQuery);
+    }
+    if (options) {
+      setCurrentSearchOptions(options);
+    }
+  }, [logs.length]);
 
   // Height cache for variable sizing
   const itemHeights = useRef<Map<number, number>>(new Map());
@@ -409,8 +504,12 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
     onCopyLog: copyLogToClipboard,
     onHeightChange: (index: number, height: number) => {
       itemHeights.current.set(index, height);
-    }
-  }), [filteredLogs, expandedLogs, toggleLogExpansion, copyLogToClipboard]);
+    },
+    searchQuery: currentSearchQuery,
+    caseSensitive: currentSearchOptions.caseSensitive,
+    useRegex: currentSearchOptions.useRegex,
+    searchFields: currentSearchOptions.searchFields
+  }), [filteredLogs, expandedLogs, toggleLogExpansion, copyLogToClipboard, currentSearchQuery, currentSearchOptions]);
 
   if (isLoading) {
     return (
@@ -527,6 +626,31 @@ const VirtualizedLogViewer: React.FC<VirtualizedLogViewerProps> = ({ site, isWat
           </button>
         </div>
       </div>
+
+      {/* Search Component */}
+      <LogSearch 
+        logs={logs}
+        onFilteredLogsChange={handleSearchFilterChange}
+      />
+
+      {/* Advanced Filters Component */}
+      <LogFilters
+        logs={logs}
+        onFilteredLogsChange={handleAdvancedFilterChange}
+        className="mt-2"
+      />
+
+      {/* Export Component */}
+      <LogExport
+        logs={filteredLogs}
+        className="mt-2"
+      />
+
+      {/* Statistics Component */}
+      <LogStatistics
+        logs={filteredLogs}
+        className="mt-2"
+      />
 
       {/* Virtualized Log Entries */}
       <div className="flex-1 min-h-0">
