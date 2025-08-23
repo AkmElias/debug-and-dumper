@@ -24,6 +24,14 @@ export interface LogParseResult {
 export class LogFileService {
   private static instance: LogFileService;
   private activeFiles: Map<string, LogFileInfo> = new Map();
+  private notificationSettings = {
+    enabled: true,
+    soundEnabled: true,
+    levels: ['ERROR', 'WARNING'] as string[], // Only notify for these levels
+    cooldownMs: 5000 // Minimum time between notifications for same file
+  };
+  private lastNotificationTime: Map<string, number> = new Map();
+  
   private parseErrorPatterns: RegExp[] = [
     // WordPress error patterns
     /^\[(\d{2}-\w{3}-\d{4} \d{2}:\d{2}:\d{2} \w+)\] PHP (Fatal error|Warning|Notice|Parse error|Deprecated): (.+?) in (.+?) on line (\d+)$/,
@@ -110,6 +118,10 @@ export class LogFileService {
         if (data.watcherId === fileInfo.watcherId) {
           try {
             const parseResult = this.parseLogContent(data.content);
+            
+            // Check for new error-level logs and send notifications
+            this.checkForNewErrors(parseResult.logs);
+            
             onUpdate(parseResult.logs);
             
             // Update file info
@@ -367,6 +379,110 @@ export class LogFileService {
       console.error('Error clearing log file:', error);
       return false;
     }
+  }
+
+  /**
+   * Check for new errors and send notifications
+   */
+  private async checkForNewErrors(logs: LogEntry[]): Promise<void> {
+    if (!this.notificationSettings.enabled) return;
+
+    // Find the most recent error-level logs (last 5 entries)
+    const recentErrorLogs = logs
+      .slice(0, 5) // Only check the 5 most recent logs
+      .filter(log => this.notificationSettings.levels.includes(log.level.toUpperCase()));
+
+    if (recentErrorLogs.length === 0) return;
+
+    // Get the most critical error to notify about
+    const criticalLog = recentErrorLogs.find(log => log.level.toUpperCase() === 'ERROR') || recentErrorLogs[0];
+    
+    // Check cooldown
+    const now = Date.now();
+    const lastNotification = this.lastNotificationTime.get('general') || 0;
+    
+    if (now - lastNotification < this.notificationSettings.cooldownMs) {
+      return; // Still in cooldown period
+    }
+
+    // Send notification
+    try {
+      const success = await this.sendErrorNotification(criticalLog);
+      if (success) {
+        this.lastNotificationTime.set('general', now);
+      }
+    } catch (error) {
+      console.error('Failed to send error notification:', error);
+    }
+  }
+
+  /**
+   * Send notification for error log
+   */
+  private async sendErrorNotification(log: LogEntry): Promise<boolean> {
+    const title = this.getNotificationTitle(log.level);
+    const body = this.getNotificationBody(log);
+    
+    try {
+      const success = await (window as any).electronAPI?.showNotification({
+        title,
+        body,
+        level: log.level,
+        silent: !this.notificationSettings.soundEnabled
+      });
+
+      console.log(`Sent notification for ${log.level}: ${log.message.substring(0, 50)}...`);
+      return success || false;
+    } catch (error) {
+      console.error('Error sending notification:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Get notification title based on log level
+   */
+  private getNotificationTitle(level: string): string {
+    switch (level.toUpperCase()) {
+      case 'ERROR':
+        return '🚨 WordPress Error Detected';
+      case 'WARNING':
+        return '⚠️ WordPress Warning';
+      case 'CRITICAL':
+        return '💥 Critical Error';
+      default:
+        return '📝 WordPress Log Update';
+    }
+  }
+
+  /**
+   * Get notification body from log entry
+   */
+  private getNotificationBody(log: LogEntry): string {
+    let body = log.message.length > 100 
+      ? log.message.substring(0, 97) + '...' 
+      : log.message;
+
+    if (log.file && log.line) {
+      const fileName = log.file.split('/').pop();
+      body += `\n\n📁 ${fileName}:${log.line}`;
+    }
+
+    return body;
+  }
+
+  /**
+   * Update notification settings
+   */
+  updateNotificationSettings(settings: Partial<typeof LogFileService.prototype.notificationSettings>): void {
+    this.notificationSettings = { ...this.notificationSettings, ...settings };
+  }
+
+  /**
+   * Get current notification settings
+   */
+  getNotificationSettings(): typeof LogFileService.prototype.notificationSettings {
+    return { ...this.notificationSettings };
   }
 
   /**

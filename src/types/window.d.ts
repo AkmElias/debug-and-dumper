@@ -19,7 +19,12 @@ interface ElectronAPI {
   onDumpReceived: (callback: (event: any, data: any) => void) => () => void;
   
   // Notifications
-  showNotification: (title: string, message: string, type: string) => Promise<void>;
+  showNotification: (options: { 
+    title: string; 
+    body: string; 
+    level?: string; 
+    silent?: boolean 
+  }) => Promise<boolean>;
   
   // Settings
   getSettings: () => Promise<any>;

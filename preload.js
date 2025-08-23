@@ -39,8 +39,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   
   // Notifications
-  showNotification: (title, message, type) => 
-    ipcRenderer.invoke('show-notification', title, message, type),
+  showNotification: (options) => 
+    ipcRenderer.invoke('show-notification', options),
   
   // Settings
   getSettings: () => ipcRenderer.invoke('get-settings'),

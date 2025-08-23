@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell } = require('electron');
 const path = require('path');
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -204,6 +204,122 @@ ipcMain.handle('stop-watching-log-file', async (event, watcherId) => {
     return false;
   }
 });
+
+// Notification system
+ipcMain.handle('show-notification', async (event, { title, body, level, silent }) => {
+  try {
+    // Check if notifications are supported and enabled
+    if (!Notification.isSupported()) {
+      console.warn('System notifications are not supported');
+      return false;
+    }
+
+    // Create notification options
+    const options = {
+      title: title || 'WP Debug & Dumper',
+      body: body || 'New log entry detected',
+      icon: path.join(__dirname, 'assets', 'icon.png'), // Add app icon if available
+      silent: silent || false,
+      urgency: getNotificationUrgency(level),
+      timeoutType: getNotificationTimeout(level)
+    };
+
+    // Show system notification
+    const notification = new Notification(options);
+    
+    // Play system sound based on error level
+    if (!silent) {
+      playNotificationSound(level);
+    }
+
+    // Handle notification click - bring app to focus
+    notification.on('click', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) {
+          mainWindow.restore();
+        }
+        mainWindow.focus();
+        mainWindow.show();
+      }
+    });
+
+    notification.show();
+    return true;
+  } catch (error) {
+    console.error('Failed to show notification:', error);
+    return false;
+  }
+});
+
+// Get notification urgency based on log level
+function getNotificationUrgency(level) {
+  switch (level?.toUpperCase()) {
+    case 'ERROR':
+    case 'FATAL':
+      return 'critical';
+    case 'WARNING':
+      return 'normal';
+    default:
+      return 'low';
+  }
+}
+
+// Get notification timeout based on log level
+function getNotificationTimeout(level) {
+  switch (level?.toUpperCase()) {
+    case 'ERROR':
+    case 'FATAL':
+      return 'never'; // Critical errors stay visible
+    case 'WARNING':
+      return 'default';
+    default:
+      return 'default';
+  }
+}
+
+// Play system sound based on error level
+function playNotificationSound(level) {
+  if (process.platform === 'darwin') {
+    // macOS system sounds
+    const { exec } = require('child_process');
+    switch (level?.toUpperCase()) {
+      case 'ERROR':
+      case 'FATAL':
+        exec('afplay /System/Library/Sounds/Basso.aiff');
+        break;
+      case 'WARNING':
+        exec('afplay /System/Library/Sounds/Ping.aiff');
+        break;
+      default:
+        exec('afplay /System/Library/Sounds/Purr.aiff');
+    }
+  } else if (process.platform === 'win32') {
+    // Windows system sounds
+    const { exec } = require('child_process');
+    switch (level?.toUpperCase()) {
+      case 'ERROR':
+      case 'FATAL':
+        exec('powershell -c (New-Object Media.SoundPlayer "C:\\Windows\\Media\\Windows Critical Stop.wav").PlaySync();');
+        break;
+      case 'WARNING':
+        exec('powershell -c (New-Object Media.SoundPlayer "C:\\Windows\\Media\\Windows Notify System Generic.wav").PlaySync();');
+        break;
+      default:
+        exec('powershell -c (New-Object Media.SoundPlayer "C:\\Windows\\Media\\Windows Notify Messaging.wav").PlaySync();');
+    }
+  } else {
+    // Linux - use paplay if available
+    const { exec } = require('child_process');
+    switch (level?.toUpperCase()) {
+      case 'ERROR':
+      case 'FATAL':
+        exec('paplay /usr/share/sounds/alsa/Front_Left.wav 2>/dev/null || echo "No sound system available"');
+        break;
+      default:
+        exec('paplay /usr/share/sounds/alsa/Side_Left.wav 2>/dev/null || echo "No sound system available"');
+    }
+  }
+}
 
 // Handle app updates and other main process tasks
 console.log('🚀 WP Debug & Dumper - Main process started');

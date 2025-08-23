@@ -5,6 +5,7 @@ import Header from './components/Layout/Header';
 import SiteManager from './components/DebugLogs/SiteManager';
 import LogViewer from './components/DebugLogs/LogViewer';
 import VirtualizedLogViewer from './components/DebugLogs/VirtualizedLogViewer';
+import NotificationSettings from './components/Settings/NotificationSettings';
 import { Site } from './types';
 
 // Debug Logs Section with Site Management
@@ -99,8 +100,21 @@ const DumperSection = () => (
   </div>
 );
 
+const SettingsSection = () => (
+  <div className="p-6 space-y-6">
+    <div>
+      <h2 className="text-2xl font-bold mb-2">Settings</h2>
+      <p className="text-gray-600 dark:text-gray-400">
+        Configure your WordPress Debug & Dumper preferences
+      </p>
+    </div>
+    
+    <NotificationSettings />
+  </div>
+);
+
 function App() {
-  const [activeSection, setActiveSection] = useState<'logs' | 'dumper'>('logs');
+  const [activeSection, setActiveSection] = useState<'logs' | 'dumper' | 'settings'>('logs');
 
   const renderContent = () => {
     switch (activeSection) {
@@ -108,6 +122,8 @@ function App() {
         return <DebugLogsSection />;
       case 'dumper':
         return <DumperSection />;
+      case 'settings':
+        return <SettingsSection />;
       default:
         return <DebugLogsSection />;
     }
